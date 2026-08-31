@@ -3,7 +3,9 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -12,9 +14,10 @@ import config
 from cache import cache, inflight
 from db import Base, SessionLocal, engine, get_db
 from llm import llm
-from models import Digest, Monitor, User
+from models import Digest, Monitor, PushToken, User
+from notifications import send_digest_ready_pushes
 from pipeline import run_pipeline
-from schemas import MonitorOut, TopicsIn
+from schemas import MonitorOut, PushTokenIn, TopicsIn
 
 FIXED_USER_ID = 1
 FIXED_USER_NAME = "Demo User"
@@ -70,11 +73,12 @@ def _get_digest(user_id: int, date: str, db: Session) -> dict | None:
     return digest.content
 
 
-def _run_refresh_bg(user_id: int) -> None:
+def _complete_refresh(user_id: int) -> None:
     db = SessionLocal()
     try:
         content = run_pipeline(user_id, db)
         cache.set(_key(user_id, content["date"]), content)
+        send_digest_ready_pushes(user_id, content, db)
     except Exception:
         logger.exception("background refresh failed")
     finally:
@@ -82,11 +86,24 @@ def _run_refresh_bg(user_id: int) -> None:
         db.close()
 
 
+def run_scheduled_refresh() -> None:
+    """Generate the fixed user's digest when the configured cron fires."""
+    if inflight.acquire(FIXED_USER_ID):
+        _complete_refresh(FIXED_USER_ID)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    trigger = CronTrigger.from_crontab(config.DIGEST_REFRESH_CRON, timezone=timezone.utc)
+    scheduler = BackgroundScheduler(timezone=timezone.utc)
+    scheduler.add_job(run_scheduled_refresh, trigger=trigger, id="daily-digest-refresh")
     Base.metadata.create_all(bind=engine)
     seed_user()
-    yield
+    scheduler.start()
+    try:
+        yield
+    finally:
+        scheduler.shutdown(wait=False)
 
 
 app = FastAPI(title="Daily News Digest", lifespan=lifespan)
@@ -144,10 +161,30 @@ def refresh(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     if not inflight.acquire(FIXED_USER_ID):
         return JSONResponse(status_code=202, content={"status": "pending"})
 
-    background_tasks.add_task(_run_refresh_bg, FIXED_USER_ID)
+    background_tasks.add_task(_complete_refresh, FIXED_USER_ID)
     return JSONResponse(status_code=202, content={"status": "pending"})
 
 
+
+@app.put("/push-token", status_code=204, dependencies=[Depends(require_api_key)])
+def register_push_token(payload: PushTokenIn, db: Session = Depends(get_db)):
+    registered = db.query(PushToken).filter(PushToken.token == payload.token).first()
+    if registered is None:
+        db.add(PushToken(user_id=FIXED_USER_ID, token=payload.token))
+    else:
+        registered.user_id = FIXED_USER_ID
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.delete("/push-token", status_code=204, dependencies=[Depends(require_api_key)])
+def unregister_push_token(payload: PushTokenIn, db: Session = Depends(get_db)):
+    db.query(PushToken).filter(
+        PushToken.user_id == FIXED_USER_ID,
+        PushToken.token == payload.token,
+    ).delete()
+    db.commit()
+    return Response(status_code=204)
 @app.get("/digest/today", dependencies=[Depends(require_api_key)])
 def digest_today(db: Session = Depends(get_db)):
     if inflight.is_active(FIXED_USER_ID):

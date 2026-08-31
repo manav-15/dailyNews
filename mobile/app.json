@@ -20,7 +20,7 @@
     "android": {
       "package": "com.dailynews.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#3B1E70",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -35,6 +35,15 @@
         "projectId": "9b1bee07-e0af-4b94-ad7f-061147a6022b"
       }
     },
-    "owner": "chiraniamanavs-team"
+    "owner": "chiraniamanavs-team",
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#D84D3F"
+        }
+      ]
+    ]
   }
 }

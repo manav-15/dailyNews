@@ -61,3 +61,14 @@ class Digest(Base):
     date = Column(String, nullable=False)  # YYYY-MM-DD
     content = Column(JSON, nullable=False)
     created_at = Column(String, default=now_iso)
+
+
+class PushToken(Base):
+    """An Expo device token registered for a user."""
+
+    __tablename__ = "push_tokens"
+    __table_args__ = (UniqueConstraint("token", name="uq_push_token"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, nullable=False)
+    token = Column(String, nullable=False)

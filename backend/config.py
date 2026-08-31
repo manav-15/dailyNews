@@ -26,6 +26,13 @@ LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 # Digest cache — how long a generated digest is reused before re-running (min 300).
 REFRESH_CACHE_TTL_SECONDS = max(300, int(os.getenv("REFRESH_CACHE_TTL_SECONDS", "300")))
 
+# Backend-owned UTC schedule for the fixed user's digest.
+DIGEST_REFRESH_CRON = os.getenv("DIGEST_REFRESH_CRON", "0 13 * * *")
+
+# Expo push delivery. Access tokens are needed only when Expo push security is enabled.
+EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+EXPO_PUSH_ACCESS_TOKEN = os.getenv("EXPO_PUSH_ACCESS_TOKEN", "")
+
 # Pipeline limits.
 DEFAULT_SOURCES = ["hackernews", "arxiv"]
 MAX_ITEMS_PER_TOPIC = int(os.getenv("MAX_ITEMS_PER_TOPIC", "8"))

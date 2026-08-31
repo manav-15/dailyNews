@@ -1,7 +1,7 @@
 """Pydantic schemas for API request/response bodies."""
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
 class TopicIn(BaseModel):
@@ -45,3 +45,14 @@ class DigestOut(BaseModel):
     date: str
     generated_at: Optional[str] = None
     topics: List[DigestTopic] = []
+
+
+class PushTokenIn(BaseModel):
+    token: str
+
+    @field_validator("token")
+    @classmethod
+    def validate_expo_token(cls, value: str) -> str:
+        if not value.startswith(("ExponentPushToken[", "ExpoPushToken[")):
+            raise ValueError("token must be an Expo push token")
+        return value

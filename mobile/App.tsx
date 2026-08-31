@@ -14,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { registerForPushNotificationsAsync } from './notifications';
 
 const API_BASE =
   process.env.EXPO_PUBLIC_API_URL ??
@@ -82,6 +83,15 @@ function apiHeaders(): Record<string, string> {
     'Content-Type': 'application/json',
     ...(API_KEY ? { 'X-API-Key': API_KEY } : {}),
   };
+}
+
+async function syncPushToken(token: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/push-token`, {
+    method: 'PUT',
+    headers: apiHeaders(),
+    body: JSON.stringify({ token }),
+  });
+  if (response.status !== 204) throw new Error(`push token ${response.status}`);
 }
 
 function storyTitle(item: DigestItem): string {
@@ -178,6 +188,17 @@ export default function App() {
     loadTopics();
     loadDigest();
   }, [loadDigest, loadTopics]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const token = await registerForPushNotificationsAsync();
+        if (token) await syncPushToken(token);
+      } catch (exception) {
+        console.warn('push notification registration failed', exception);
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     if (selectedTopic && !digest?.topics.some((topic) => topic.topic === selectedTopic)) {
