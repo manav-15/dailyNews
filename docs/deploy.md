@@ -14,6 +14,12 @@ Two pieces: the **backend on Railway** (Postgres) and the **Android APK** you si
    | `LLM_API_KEY` | your DeepSeek key |
    | `LLM_MODEL` | `deepseek-v4-flash` |
    | `LLM_BASE_URL` | `https://api.deepseek.com` (default, optional) |
+   | `DIGEST_REFRESH_CRON` | `0 13 * * *` (daily at 13:00 UTC; optional) |
+   | `EXPO_PUSH_ACCESS_TOKEN` | Expo access token when Expo push security is enabled (optional) |
+
+   `DIGEST_REFRESH_CRON` is a five-field UTC cron expression. The scheduler runs in
+   the backend process, so deploy exactly one Uvicorn worker/replica. For multiple
+   replicas, move this job to a singleton platform cron service before enabling it.
 5. **Deploy.** Copy the public URL: `https://<service>.up.railway.app`.
 
 Smoke-test: `curl https://<service>.up.railway.app/health` → `{"status":"ok"}`.
@@ -32,6 +38,17 @@ npm i -g eas-cli
 eas login            # free Expo account
 eas update:configure # one-time: links the EAS project + sets the updates URL (enables OTA)
 ```
+
+For Android remote pushes, configure Firebase Cloud Messaging **v1** before the
+first push-enabled build: generate a Firebase service-account key and upload it
+through `eas credentials` → Android → Google Service Account → FCM V1. In EAS
+Environment Variables, add the Firebase `google-services.json` as a secret
+**file** variable named `GOOGLE_SERVICES_JSON` for every build environment used
+(`preview` and/or `production`). `mobile/app.config.js` supplies that file to
+`expo.android.googleServicesFile`; it also uses `mobile/google-services.json`
+when present for a local build. Do not commit the service-account key.
+`EXPO_PUSH_ACCESS_TOKEN` is separate optional Expo push-service authentication,
+not an FCM credential.
 
 Set these in `mobile/.env` before building:
 
@@ -57,7 +74,7 @@ npx expo run:android --variant release
 
 1. Get the `.apk` onto your phone (EAS gives a download link; or AirDrop / Drive / USB for a local build).
 2. Open it → allow **"Install unknown apps"** for the source app.
-3. Open **Daily Digest** — it talks to the Railway URL; the **Refresh digest** button triggers generation on demand (no cron yet).
+3. Open **Daily Digest** and grant notification permission. The app registers its Expo token with the backend; the backend generates a digest daily on the configured UTC cron and sends a readiness alert when it completes. **Refresh digest** still triggers an on-demand generation when the current digest is stale.
 
 ## 4. OTA updates (no reinstall)
 
@@ -78,6 +95,8 @@ The installed app fetches the new bundle on next launch. Native changes (new nat
 | `DATABASE_URL` | backend (Railway auto) | Postgres connection |
 | `API_KEY` | backend | shared auth key (`X-API-Key`) |
 | `LLM_API_KEY` / `LLM_MODEL` / `LLM_BASE_URL` | backend | DeepSeek / OpenAI-compatible LLM |
+| `DIGEST_REFRESH_CRON` | backend | five-field UTC digest schedule; defaults to daily 13:00 UTC |
+| `EXPO_PUSH_ACCESS_TOKEN` | backend | optional Expo token for push-security-enabled projects |
 | `EXPO_PUBLIC_API_URL` | mobile build | backend URL |
 | `EXPO_PUBLIC_API_KEY` | mobile build | must match backend `API_KEY` |
 
